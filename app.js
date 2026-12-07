@@ -1,16 +1,23 @@
 'use strict';
 
 /* ===== Armazenamento ===== */
-const K = { prog: 'tr_program', logs: 'tr_logs', set: 'tr_settings' };
+const K = { progs: 'tr_programs', logs: 'tr_logs', set: 'tr_settings', old: 'tr_program' };
 const load = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } };
 const store = (k, v) => {
   try { localStorage.setItem(k, JSON.stringify(v)); return true; }
   catch { toast('Não consegui salvar no aparelho'); return false; }
 };
 
-let program = load(K.prog, null);
+// Fichas que já vêm no app (aparecem em "Trocar ficha" para adicionar com um toque)
+const BUNDLED = [
+  { id: 'fase-1-cutting', nome: 'Fase 1 — Cutting', file: 'treino-fase1.json' },
+  { id: 'fase-2-hipertrofia', nome: 'Fase 2 — Hipertrofia', file: 'treino-fase2.json' },
+];
+
+let programs = load(K.progs, {});     // { fichaId: ficha }
 let logs = load(K.logs, {});          // { exercicioId: [ {date, tipo, nome, ...dados} ] }
-let settings = load(K.set, {});       // { inicio: 'YYYY-MM-DD' }
+let settings = load(K.set, {});       // { active: fichaId, inicios: { fichaId: 'YYYY-MM-DD' } }
+let program = null;
 
 /* ===== Utilidades ===== */
 const $ = s => document.querySelector(s);
@@ -27,6 +34,25 @@ const fmtNum = n => n == null ? '' : String(Math.round(n * 100) / 100).replace('
 const topOf = r => { const m = String(r ?? '').match(/(\d+)\D*$/); return m ? +m[1] : null; };
 const slug = s => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const maxOf = a => a.length ? Math.max(...a) : null;
+const progId = p => p.id ? String(p.id) : (slug(p.programa || '') || 'ficha');
+
+/* Migração da versão antiga (uma ficha só) */
+(function migrate() {
+  settings.inicios = settings.inicios || {};
+  const old = load(K.old, null);
+  if (old && Array.isArray(old.treinos)) {
+    const id = progId(old); old.id = id;
+    if (!programs[id]) programs[id] = old;
+    if (!settings.active) settings.active = id;
+    if (settings.inicio && !settings.inicios[id]) settings.inicios[id] = settings.inicio;
+    store(K.progs, programs);
+    localStorage.removeItem(K.old);
+  }
+  delete settings.inicio;
+  store(K.set, settings);
+  program = programs[settings.active] || null;
+})();
+const inicioAtual = () => (program && settings.inicios[program.id]) || null;
 
 function toast(msg) {
   const t = $('#toast'); t.textContent = msg; t.classList.add('show');
@@ -34,8 +60,9 @@ function toast(msg) {
 }
 
 function weekOf(dateStr) {
-  if (!settings.inicio) return null;
-  const days = Math.round((parseYmd(dateStr) - parseYmd(settings.inicio)) / 86400000);
+  const ini = inicioAtual();
+  if (!ini) return null;
+  const days = Math.round((parseYmd(dateStr) - parseYmd(ini)) / 86400000);
   return days < 0 ? 0 : Math.floor(days / 7) + 1;
 }
 
@@ -123,8 +150,9 @@ $('#backdrop').addEventListener('click', () => openMenu(false));
 
 function renderNav(active) {
   $('#progName').textContent = program ? (program.programa || 'Minha ficha') : 'Sem ficha';
+  $('#switchName').textContent = program ? (program.programa || 'Minha ficha') : 'Escolher ficha';
   const w = weekOf(today());
-  $('#progWeek').textContent = program && w ? `Semana ${w} · início ${fmtLong(settings.inicio)}` : '';
+  $('#progWeek').textContent = program && w ? `Semana ${w} · início ${fmtLong(inicioAtual())}` : '';
   let h = '';
   if (program) {
     program.treinos.forEach(t => {
@@ -410,15 +438,47 @@ function importText(text) {
   try { data = extractJson(text); } catch (err) { return toast(err.message.length < 60 ? err.message : 'Arquivo inválido'); }
   if (data.tipo === 'backup-treino') return restoreBackup(data);
   try { validateProgram(data); } catch (err) { return toast(err.message); }
-  const novo = !program || program.programa !== data.programa;
-  program = data; store(K.prog, program);
-  if (data.inicio) settings.inicio = data.inicio;
-  else if (novo || !settings.inicio) settings.inicio = today();
-  store(K.set, settings);
-  toast('Ficha importada ✓');
-  location.hash = '#/';
-  route();
+  data.id = progId(data);
+  const existia = !!programs[data.id];
+  programs[data.id] = data; store(K.progs, programs);
+  if (data.inicio) settings.inicios[data.id] = data.inicio;
+  else if (!settings.inicios[data.id]) settings.inicios[data.id] = today();
+  toast(existia ? 'Ficha atualizada ✓' : 'Ficha adicionada ✓');
+  switchTo(data.id);
 }
+
+function switchTo(id) {
+  if (!programs[id]) return;
+  settings.active = id; store(K.set, settings);
+  program = programs[id];
+  closeModal();
+  if (location.hash === '#/' || location.hash === '') route(); else location.hash = '#/';
+}
+
+/* ===== Trocar ficha (botão no rodapé da barra lateral) ===== */
+function openSwitcher() {
+  openMenu(false);
+  let h = '<ul class="plist">';
+  Object.values(programs).forEach(p => {
+    const on = p.id === settings.active, ini = settings.inicios[p.id];
+    h += `<li><button class="pitem ${on ? 'on' : ''}" data-pid="${esc(p.id)}"><span><b>${esc(p.programa || p.id)}</b>
+      <small>${p.treinos.length} treinos${ini ? ` · início ${fmtLong(ini)}` : ''}${on ? ' · em uso' : ''}</small></span><i>${on ? '✓' : '›'}</i></button></li>`;
+  });
+  BUNDLED.filter(b => !programs[b.id]).forEach(b => {
+    h += `<li><button class="pitem add" data-file="${esc(b.file)}"><span><b>${esc(b.nome)}</b><small>Pronta no app · toque para adicionar</small></span><i>＋</i></button></li>`;
+  });
+  h += '</ul><p class="muted">Ao trocar, a semana 1 conta a partir do início de cada ficha. Dá para mudar a data em Configurações.</p>';
+  h += '<button class="btn full" id="swImport">Importar outra ficha</button>';
+  openModal('Trocar ficha', h);
+  $('#modalBody').onclick = ev => {
+    const p = ev.target.closest('[data-pid]');
+    if (p) return switchTo(p.dataset.pid);
+    const f = ev.target.closest('[data-file]');
+    if (f) return loadBundled(f.dataset.file);
+    if (ev.target.closest('#swImport')) { closeModal(); location.hash = '#/config'; }
+  };
+}
+$('#switchBtn').addEventListener('click', openSwitcher);
 
 function pickFile(cb) {
   const i = document.createElement('input');
@@ -427,14 +487,14 @@ function pickFile(cb) {
   i.click();
 }
 
-async function loadDefault() {
-  try { const r = await fetch('treino-fase1.json', { cache: 'no-cache' }); importText(await r.text()); }
-  catch { toast('Não consegui carregar a ficha padrão'); }
+async function loadBundled(file) {
+  try { const r = await fetch(file, { cache: 'no-cache' }); if (!r.ok) throw 0; importText(await r.text()); }
+  catch { toast('Não consegui carregar essa ficha'); }
 }
 
 /* ===== Backup ===== */
 async function exportBackup() {
-  const data = { tipo: 'backup-treino', criado: new Date().toISOString(), program, logs, settings };
+  const data = { tipo: 'backup-treino', versao: 2, criado: new Date().toISOString(), programs, logs, settings };
   const name = `backup-treino-${today()}.json`;
   const blob = new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' });
   const file = new File([blob], name, { type: 'application/json' });
@@ -448,23 +508,32 @@ async function exportBackup() {
 
 function restoreBackup(data) {
   if (!confirm('Restaurar o backup? Isso substitui a ficha e os registros atuais deste aparelho.')) return;
-  program = data.program || null; logs = data.logs || {}; settings = data.settings || {};
-  store(K.prog, program); store(K.logs, logs); store(K.set, settings);
-  toast('Backup restaurado ✓'); location.hash = '#/'; route();
+  logs = data.logs || {}; settings = data.settings || {}; settings.inicios = settings.inicios || {};
+  programs = data.programs || {};
+  if (data.program) {            // backup da versão antiga
+    const id = progId(data.program); data.program.id = id; programs[id] = data.program;
+    settings.active = id; if (settings.inicio) settings.inicios[id] = settings.inicio;
+  }
+  delete settings.inicio;
+  if (!programs[settings.active]) settings.active = Object.keys(programs)[0] || null;
+  program = programs[settings.active] || null;
+  store(K.progs, programs); store(K.logs, logs); store(K.set, settings);
+  toast('Backup restaurado ✓');
+  if (location.hash === '#/') route(); else location.hash = '#/';
 }
 
 /* ===== Configurações e boas-vindas ===== */
 function importBlock() {
   return `<div class="section"><h2>Importar ficha</h2>
     <p class="muted">Aceita o .json ou .html que o Claude gerar. Seus registros antigos continuam (ficam ligados ao id de cada exercício).</p>
-    <div class="row"><button class="btn primary" id="btnFile">Escolher arquivo</button><button class="btn" id="btnDefault">Carregar Fase 1</button></div>
+    <div class="row"><button class="btn primary" id="btnFile">Escolher arquivo</button>${BUNDLED.map(b => `<button class="btn" data-file="${esc(b.file)}">Carregar ${esc(b.nome.split(' — ')[0])}</button>`).join('')}</div>
     <p class="muted" style="margin-top:12px">Ou cole o conteúdo aqui:</p>
     <textarea id="paste" placeholder='{"programa": "...", "treinos": [...]}'></textarea>
     <button class="btn full" id="btnPaste">Importar texto colado</button></div>`;
 }
 function bindImport() {
   $('#btnFile').onclick = () => pickFile(importText);
-  $('#btnDefault').onclick = loadDefault;
+  main.querySelectorAll('.section [data-file]').forEach(b => { b.onclick = () => loadBundled(b.dataset.file); });
   $('#btnPaste').onclick = () => { const v = $('#paste').value; if (v.trim()) importText(v); else toast('Cole o conteúdo primeiro'); };
 }
 
@@ -483,21 +552,34 @@ function renderConfig() {
     ${program ? `<div class="section"><h2>Ficha atual</h2><p><b>${esc(program.programa || 'Minha ficha')}</b></p>
       <p class="muted">${program.treinos.length} treinos · ${total} registros salvos</p>
       <label class="muted" for="inicio">Início do programa (define a semana atual)</label>
-      <input type="date" id="inicio" value="${settings.inicio || ''}"></div>` : ''}
+      <input type="date" id="inicio" value="${inicioAtual() || ''}">
+      <div class="row" style="margin-top:10px"><button class="btn" id="btnSwitch">Trocar ficha</button></div></div>` : ''}
     ${importBlock()}
     <div class="section"><h2>Backup</h2>
       <p class="muted">Os dados ficam só neste iPhone. Exporte de vez em quando e guarde no Arquivos/iCloud.</p>
       <div class="row"><button class="btn primary" id="btnExport">Exportar backup</button><button class="btn" id="btnRestore">Restaurar backup</button></div></div>
-    <div class="section"><h2>Zona de perigo</h2><button class="btn danger" id="btnWipe">Apagar ficha e registros</button></div>`;
+    <div class="section"><h2>Zona de perigo</h2><div class="row">
+      ${program ? '<button class="btn danger" id="btnRemove">Remover ficha atual</button>' : ''}
+      <button class="btn danger" id="btnWipe">Apagar tudo</button></div>
+      <p class="muted">Remover a ficha mantém os registros de carga. Apagar tudo remove fichas e registros.</p></div>`;
   bindImport();
   const ini = $('#inicio');
-  if (ini) ini.onchange = () => { settings.inicio = ini.value || null; store(K.set, settings); renderNav('config'); toast('Data salva ✓'); };
+  if (ini) ini.onchange = () => { if (ini.value) settings.inicios[program.id] = ini.value; else delete settings.inicios[program.id]; store(K.set, settings); renderNav('config'); toast('Data salva ✓'); };
+  const sw = $('#btnSwitch'); if (sw) sw.onclick = openSwitcher;
   $('#btnExport').onclick = exportBackup;
   $('#btnRestore').onclick = () => pickFile(importText);
+  const rm = $('#btnRemove');
+  if (rm) rm.onclick = () => {
+    if (!confirm(`Remover a ficha "${program.programa}"? Os registros de carga continuam salvos.`)) return;
+    delete programs[program.id]; delete settings.inicios[program.id];
+    settings.active = Object.keys(programs)[0] || null; program = programs[settings.active] || null;
+    store(K.progs, programs); store(K.set, settings);
+    location.hash = '#/'; route();
+  };
   $('#btnWipe').onclick = () => {
     if (!confirm('Apagar tudo deste aparelho? Exporte um backup antes se quiser guardar.')) return;
-    localStorage.removeItem(K.prog); localStorage.removeItem(K.logs); localStorage.removeItem(K.set);
-    program = null; logs = {}; settings = {}; location.hash = '#/'; route();
+    [K.progs, K.logs, K.set, K.old].forEach(k => localStorage.removeItem(k));
+    programs = {}; program = null; logs = {}; settings = { inicios: {} }; location.hash = '#/'; route();
   };
 }
 

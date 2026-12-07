@@ -34,6 +34,26 @@ body.lock { overflow: hidden; }
 .sidebar a.active { background: var(--accent); color: #fff; }
 .sidebar a .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
 .sidebar .sep { height: 1px; background: var(--line); margin: 8px 4px; }
+.sidebar-foot { padding: 10px 10px 12px; border-top: 1px solid var(--line); }
+.switch { width: 100%; display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 12px;
+  background: var(--card2); border: 1px solid var(--line); color: var(--text); text-align: left; cursor: pointer; }
+.switch:active { background: #262b36; }
+.sw-ic { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: rgba(79,140,255,.18); color: var(--accent); font-size: 18px; flex: none; }
+.sw-txt { display: flex; flex-direction: column; min-width: 0; }
+.sw-txt small { font-size: 12px; color: var(--muted); }
+.sw-txt b { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Lista de fichas */
+.plist { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.pitem { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 14px; border-radius: 12px;
+  background: var(--card2); border: 1px solid var(--line); color: var(--text); text-align: left; cursor: pointer; }
+.pitem span { display: flex; flex-direction: column; gap: 2px; }
+.pitem small { color: var(--muted); font-size: 12px; }
+.pitem i { font-style: normal; color: var(--muted); font-size: 18px; }
+.pitem.on { border-color: var(--accent); background: rgba(79,140,255,.12); }
+.pitem.on i { color: var(--accent); }
+.pitem.add { border-style: dashed; }
+.pitem.add i { color: var(--ok); }
 
 /* Conteúdo */
 main { padding: 12px 12px calc(28px + env(safe-area-inset-bottom)); max-width: 640px; margin: 0 auto; }
