@@ -7,7 +7,7 @@ App de ficha de treino que roda no Safari e fica na tela de início como se foss
 - Aviso de "suba a carga" quando bater o topo da faixa
 - Reloginho em cada exercício: histórico com datas e gráfico (carga máx, volume, reps)
 - Página de progressão do cardio: plano com a semana atual destacada e gráfico dos seus minutos/km
-- Botão **Trocar ficha** no rodapé do menu: guarda várias fichas (Fase 1 e Fase 2 já vêm prontas)
+- Botão **Trocar ficha** no rodapé do menu: guarda várias fichas
 - Importa ficha nova em `.json` ou `.html` sem perder o histórico
 - Botão **✎ Editar** no topo de cada treino: muda nome, séries, reps, ordem, adiciona e remove exercícios
 - **Exportar ficha (HTML)** em Configurações: tabela legível, que também pode ser importada de volta
@@ -26,7 +26,7 @@ App de ficha de treino que roda no Safari e fica na tela de início como se foss
 
 1. Abra o endereço no **Safari**.
 2. Toque em **Compartilhar** → **Adicionar à Tela de Início**.
-3. Abra pelo ícone. Toque em **Carregar Fase 1** (ou importe outro arquivo).
+3. Abra pelo ícone e importe sua ficha (arquivo ou texto colado).
 4. Para mudar de fase: menu ☰ → **Trocar ficha** no rodapé.
 
 Os registros ficam salvos só no iPhone. Use **Configurações → Exportar backup** de vez em quando.

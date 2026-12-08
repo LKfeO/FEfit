@@ -8,11 +8,8 @@ const store = (k, v) => {
   catch { toast('Não consegui salvar no aparelho'); return false; }
 };
 
-// Fichas que já vêm no app (aparecem em "Trocar ficha" para adicionar com um toque)
-const BUNDLED = [
-  { id: 'fase-1-cutting', nome: 'Fase 1 — Cutting', file: 'treino-fase1.json' },
-  { id: 'fase-2-hipertrofia', nome: 'Fase 2 — Hipertrofia', file: 'treino-fase2.json' },
-];
+// Fichas que vêm prontas no site (vazio: cada um importa a sua)
+const BUNDLED = [];
 
 let programs = load(K.progs, {});     // { fichaId: ficha }
 let logs = load(K.logs, {});          // { exercicioId: [ {date, tipo, nome, ...dados} ] }
