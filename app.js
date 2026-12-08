@@ -166,7 +166,7 @@ function renderNav(active) {
   $('#navList').innerHTML = h;
 }
 
-function setTitle(t) { $('#title').textContent = t; document.title = t; }
+function setTitle(t) { $('#title').textContent = t; document.title = 'FEfit'; }
 function showEditBtn(show) { $('#editBtn').classList.toggle('hidden-btn', !show); }
 
 function route() {
@@ -604,7 +604,7 @@ async function shareFile(name, text, type) {
 
 function exportBackup() {
   const data = { tipo: 'backup-treino', versao: 2, criado: new Date().toISOString(), programs, logs, settings };
-  shareFile(`backup-treino-${today()}.json`, JSON.stringify(data, null, 1), 'application/json');
+  shareFile(`backup-fefit-${today()}.json`, JSON.stringify(data, null, 1), 'application/json');
 }
 
 /* Exporta a ficha como HTML legível, com o JSON dentro (dá para importar de volta) */

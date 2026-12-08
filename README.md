@@ -1,4 +1,4 @@
-# Treino — web app pro iPhone
+# FEfit — web app de treino pro iPhone
 
 App de ficha de treino que roda no Safari e fica na tela de início como se fosse um app. Funciona offline.
 

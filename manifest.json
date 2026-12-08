@@ -1,6 +1,6 @@
 {
-  "name": "Treino",
-  "short_name": "Treino",
+  "name": "FEfit",
+  "short_name": "FEfit",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
