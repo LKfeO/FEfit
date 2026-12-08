@@ -167,9 +167,12 @@ function renderNav(active) {
 }
 
 function setTitle(t) { $('#title').textContent = t; document.title = t; }
+function showEditBtn(show) { $('#editBtn').classList.toggle('hidden-btn', !show); }
 
 function route() {
   openMenu(false);
+  showEditBtn(false);
+  if (draft && !location.hash.endsWith('/' + encodeURIComponent(draft.id))) draft = null;
   const h = decodeURIComponent(location.hash.replace(/^#\/?/, ''));
   if (!program && h !== 'config') { renderNav(''); return renderWelcome(); }
   const [kind, ...rest] = h.split('/');
@@ -251,9 +254,12 @@ function exCard(ex, week) {
 }
 
 let currentTreino = null;
+let draft = null;   // cópia do treino em edição
 function renderTreino(t) {
   currentTreino = t;
+  if (draft && draft.id === t.id) return renderEditor();
   setTitle(t.titulo);
+  showEditBtn(true);
   const w = weekOf(today());
   let h = t.subtitulo ? `<p class="sub">${esc(t.subtitulo)}</p>` : '';
   if (!t.exercicios.length) h += '<p class="muted">Sem exercícios neste dia.</p>';
@@ -262,6 +268,98 @@ function renderTreino(t) {
   main.innerHTML = h;
   window.scrollTo(0, 0);
 }
+
+/* ===== Edição do treino ===== */
+const TIPOS = [['carga', 'Carga (kg × reps)'], ['tempo', 'Tempo (segundos)'], ['cardio', 'Cardio (min/km)'], ['check', 'Só marcar feito']];
+
+function startEdit() {
+  if (!currentTreino) return;
+  draft = JSON.parse(JSON.stringify(currentTreino));
+  renderEditor();
+}
+
+function renderEditor() {
+  setTitle('Editando treino');
+  showEditBtn(false);
+  const field = (k, label, v, mode = 'text', ph = '') =>
+    `<label>${label}<input data-k="${k}" ${mode !== 'text' ? `inputmode="${mode}"` : ''} value="${esc(v ?? '')}" placeholder="${esc(ph)}"></label>`;
+  let h = `<div class="section"><h2>Treino</h2>
+    <div class="fields one">${field('titulo', 'Título', draft.titulo)}${field('subtitulo', 'Subtítulo', draft.subtitulo, 'text', 'opcional')}${field('notas', 'Observação no fim do treino', draft.notas, 'text', 'opcional')}</div></div>`;
+  draft.exercicios.forEach((ex, i) => {
+    const n = draft.exercicios.length;
+    h += `<div class="card edit" data-i="${i}">
+      <div class="card-head"><h3>${i + 1}. ${esc(ex.nome || 'Novo exercício')}</h3>
+        <div class="tools"><button class="icon-btn" data-act="up" ${i === 0 ? 'disabled' : ''} aria-label="Subir">↑</button>
+        <button class="icon-btn" data-act="down" ${i === n - 1 ? 'disabled' : ''} aria-label="Descer">↓</button>
+        <button class="icon-btn" data-act="del" aria-label="Remover">🗑</button></div></div>
+      <div class="fields one">${field('nome', 'Nome', ex.nome, 'text', 'ex.: Supino máquina')}
+        <label>Tipo<select data-k="tipo">${TIPOS.map(([v, l]) => `<option value="${v}" ${ex.tipo === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
+      <div class="fields">${field('series', 'Séries', ex.series, 'numeric')}${field('reps', ex.tipo === 'tempo' ? 'Tempo alvo' : 'Repetições', ex.reps, 'text', 'ex.: 8–12')}
+        ${field('rir', 'RIR', ex.rir, 'text', 'ex.: 1–2')}${field('descanso', 'Descanso', ex.descanso, 'text', 'ex.: 2 min')}</div>
+      <div class="fields one">${field('nota', 'Observação', ex.nota, 'text', 'opcional')}</div>
+      ${ex.metas ? `<p class="muted">Metas por semana do cardio: ${esc(ex.metas.map(m => `${m.de}${m.ate ? '–' + m.ate : '+'}: ${m.valor}`).join(' · '))} (não mudam aqui)</p>` : ''}
+    </div>`;
+  });
+  h += `<button class="btn full" data-act="add">+ Adicionar exercício</button>
+    <p class="muted">Mudar o nome mantém o histórico do exercício. Exercício novo começa com histórico vazio.</p>
+    <div class="row" style="margin-top:10px"><button class="btn primary" data-act="save" style="flex:1">Salvar alterações</button><button class="btn" data-act="cancel">Cancelar</button></div>`;
+  main.innerHTML = h;
+}
+
+function syncDraft() {
+  main.querySelectorAll('.section [data-k]').forEach(i => { draft[i.dataset.k] = i.value.trim() || undefined; });
+  main.querySelectorAll('.card.edit').forEach(c => {
+    const ex = draft.exercicios[+c.dataset.i];
+    c.querySelectorAll('[data-k]').forEach(i => {
+      const k = i.dataset.k, v = i.value.trim();
+      if (k === 'series') ex.series = num(v) ? Math.round(num(v)) : undefined;
+      else ex[k] = v || undefined;
+    });
+  });
+}
+
+function editAction(act, i) {
+  syncDraft();
+  const arr = draft.exercicios;
+  if (act === 'up' && i > 0) [arr[i - 1], arr[i]] = [arr[i], arr[i - 1]];
+  if (act === 'down' && i < arr.length - 1) [arr[i + 1], arr[i]] = [arr[i], arr[i + 1]];
+  if (act === 'del' && confirm(`Remover "${arr[i].nome || 'exercício'}" deste treino? O histórico dele continua salvo.`)) arr.splice(i, 1);
+  if (act === 'add') { arr.push({ nome: '', tipo: 'carga', series: 3, reps: '8–12', rir: '1–2', descanso: '2 min', _novo: true }); }
+  if (act === 'cancel') { draft = null; return renderTreino(currentTreino); }
+  if (act === 'save') return saveDraft();
+  const y = window.scrollY; renderEditor();
+  if (act === 'add') { const c = main.querySelectorAll('.card.edit'); c[c.length - 1]?.scrollIntoView({ block: 'center' }); c[c.length - 1]?.querySelector('[data-k=nome]').focus(); }
+  else window.scrollTo(0, y);
+}
+
+function saveDraft() {
+  if (!draft.titulo) return toast('O treino precisa de um título');
+  const semNome = draft.exercicios.findIndex(ex => !ex.nome);
+  if (semNome >= 0) return toast(`Exercício ${semNome + 1} está sem nome`);
+  const usados = new Set(draft.exercicios.filter(ex => !ex._novo).map(ex => ex.id));
+  draft.exercicios.forEach(ex => {
+    if (!ex._novo) return;
+    let id = slug(ex.nome) || 'exercicio', base = id, n = 2;
+    while (usados.has(id)) id = `${base}-${n++}`;
+    ex.id = id; usados.add(id); delete ex._novo;
+  });
+  Object.keys(draft).forEach(k => draft[k] === undefined && delete draft[k]);
+  draft.exercicios.forEach(ex => Object.keys(ex).forEach(k => ex[k] === undefined && delete ex[k]));
+  const idx = program.treinos.findIndex(t => t.id === draft.id);
+  program.treinos[idx] = draft;
+  programs[program.id] = program; store(K.progs, programs);
+  const t = draft; draft = null;
+  toast('Treino salvo ✓');
+  renderNav('t/' + t.id); renderTreino(t);
+}
+
+$('#editBtn').addEventListener('click', startEdit);
+main.addEventListener('click', e => {
+  const b = e.target.closest('[data-act]');
+  if (!b || !draft) return;
+  const c = b.closest('.card.edit');
+  editAction(b.dataset.act, c ? +c.dataset.i : -1);
+});
 
 function findEx(id) {
   for (const t of program?.treinos || []) { const ex = t.exercicios.find(e => e.id === id); if (ex) return ex; }
@@ -493,17 +591,128 @@ async function loadBundled(file) {
 }
 
 /* ===== Backup ===== */
-async function exportBackup() {
-  const data = { tipo: 'backup-treino', versao: 2, criado: new Date().toISOString(), programs, logs, settings };
-  const name = `backup-treino-${today()}.json`;
-  const blob = new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' });
-  const file = new File([blob], name, { type: 'application/json' });
+async function shareFile(name, text, type) {
+  const blob = new Blob([text], { type });
+  const file = new File([blob], name, { type });
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
     try { await navigator.share({ files: [file], title: name }); return; } catch (e) { if (e.name === 'AbortError') return; }
   }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+
+function exportBackup() {
+  const data = { tipo: 'backup-treino', versao: 2, criado: new Date().toISOString(), programs, logs, settings };
+  shareFile(`backup-treino-${today()}.json`, JSON.stringify(data, null, 1), 'application/json');
+}
+
+/* Exporta a ficha como HTML legível, com o JSON dentro (dá para importar de volta) */
+function fichaHtml(p) {
+  const prescr = ex => ex.series && ex.reps ? `${ex.series} × ${ex.reps}` : ex.series ? `${ex.series} séries` : (ex.reps || '—');
+  let body = `<h1>${esc(p.programa || 'Ficha')}</h1>`;
+  const ini = settings.inicios[p.id];
+  if (ini) body += `<p class="m">Início: ${fmtLong(ini)}</p>`;
+  p.treinos.forEach(t => {
+    body += `<h2>${esc(t.titulo)}</h2>${t.subtitulo ? `<p class="m">${esc(t.subtitulo)}</p>` : ''}
+      <table><tr><th>Exercício</th><th>Séries × reps</th><th>RIR</th><th>Descanso</th></tr>`;
+    t.exercicios.forEach(ex => {
+      const metas = ex.metas ? ` (meta: ${ex.metas.map(m => `sem ${m.de}${m.ate ? '–' + m.ate : '+'} ${m.valor}`).join(', ')})` : '';
+      body += `<tr><td>${esc(ex.nome)}${ex.nota ? `<br><small>${esc(ex.nota)}</small>` : ''}${metas ? `<br><small>${esc(metas)}</small>` : ''}</td>
+        <td>${esc(ex.tipo === 'cardio' ? 'cardio' : prescr(ex))}</td><td>${esc(ex.rir || '—')}</td><td>${esc(ex.descanso || '—')}</td></tr>`;
+    });
+    body += '</table>';
+    if (t.notas) body += `<p class="m">${esc(t.notas)}</p>`;
+  });
+  const cp = p.cardio_progressao;
+  if (cp) {
+    body += `<h2>Progressão do cardio</h2><table><tr>${cp.colunas.map(c => `<th>${esc(c)}</th>`).join('')}</tr>
+      ${cp.linhas.map(l => `<tr>${l.valores.map(v => `<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</table>`;
+    if (cp.nota) body += `<p class="m">${esc(cp.nota)}</p>`;
+  }
+  const { id, ...dados } = p;
+  const json = JSON.stringify(dados, null, 1).replace(/</g, '\\u003c');
+  return `<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(p.programa || 'Ficha')}</title>
+<style>body{font-family:-apple-system,Helvetica,Arial,sans-serif;font-size:16px;line-height:1.4;margin:16px;color:#111}
+h1{font-size:22px}h2{font-size:18px;margin:24px 0 8px}table{border-collapse:collapse;width:100%;margin-bottom:8px}
+th,td{border:1px solid #999;padding:6px;text-align:left;vertical-align:top}th{background:#eee}small,.m{color:#555}</style>
+</head><body>
+${body}
+<script type="application/json" id="treino">
+${json}
+</script>
+</body></html>`;
+}
+
+function exportFicha() {
+  if (!program) return toast('Nenhuma ficha carregada');
+  shareFile(`${slug(program.programa || 'ficha')}.html`, fichaHtml(program), 'text/html');
+}
+
+/* Instruções para o Claude (ou outra IA) montar a ficha no formato do app */
+function aiPrompt() {
+  const ids = new Map();
+  Object.values(programs).forEach(p => p.treinos.forEach(t => t.exercicios.forEach(ex => { if (!ids.has(ex.id)) ids.set(ex.id, ex.nome); })));
+  const lista = ids.size ? [...ids].map(([id, nome]) => `- ${id} (${nome})`).join('\n') : '- (nenhum ainda)';
+  const fichas = Object.values(programs).map(p => `"${p.programa}"`).join(', ') || 'nenhuma';
+  return `Monte uma ficha de treino para o app FEfit.
+
+Responda SOMENTE com um JSON válido, sem texto antes ou depois, sem comentários e sem bloco de código. Formato:
+
+{
+  "programa": "Nome da ficha",
+  "inicio": "2027-03-01",
+  "treinos": [
+    {
+      "id": "upper-a",
+      "dia": 1,
+      "titulo": "Segunda — Upper A",
+      "subtitulo": "Ênfase em força",
+      "notas": "Observação opcional no fim do treino",
+      "exercicios": [
+        { "id": "supino-maquina", "nome": "Supino máquina", "tipo": "carga", "series": 3, "reps": "6–8", "rir": "1–2", "descanso": "3 min", "nota": "opcional" },
+        { "id": "prancha", "nome": "Prancha", "tipo": "tempo", "series": 2, "reps": "30–45 s", "descanso": "1 min" },
+        { "id": "cardio-segunda", "nome": "Esteira inclinada", "tipo": "cardio", "metas": [ { "de": 1, "ate": 2, "valor": "15 min" }, { "de": 3, "valor": "20 min" } ] },
+        { "id": "mobilidade", "nome": "Mobilidade", "tipo": "check" }
+      ]
+    }
+  ],
+  "cardio_progressao": {
+    "colunas": ["Semanas", "Terça", "Quinta"],
+    "linhas": [ { "de": 1, "ate": 2, "valores": ["1–2", "15 min", "30 min"] }, { "de": 3, "valores": ["3+", "20 min", "35 min"] } ],
+    "nota": "opcional"
+  }
+}
+
+Regras:
+1. "programa": nome da ficha. Ficha nova = nome diferente das que já existem (${fichas}). Para atualizar uma ficha existente, use exatamente o mesmo nome.
+2. "treinos": um item por dia. "dia": 0 = domingo, 1 = segunda, ... 6 = sábado. "id" do treino: curto, minúsculo, sem acento, sem espaço, único.
+3. Cada exercício precisa de "id", "nome" e "tipo".
+   - "tipo": "carga" (kg × reps), "tempo" (segundos, ex.: prancha), "cardio" (minutos/km) ou "check" (só marcar feito).
+   - "id": minúsculo, sem acento, palavras separadas por hífen (ex.: "supino-maquina"). O mesmo exercício precisa ter o mesmo id em qualquer dia e em qualquer ficha: é isso que mantém o histórico de cargas. Reutilize os ids da lista abaixo sempre que o exercício for o mesmo.
+   - "series" é número. "reps", "rir" e "descanso" são texto (ex.: "8–12", "1–2", "2 min"). "nota" é opcional.
+   - Cardio pode ter "metas" por semana do programa: [{"de": 1, "ate": 2, "valor": "15 min"}]. Sem "ate" = até o fim.
+4. "subtitulo", "notas", "inicio" (AAAA-MM-DD, semana 1) e "cardio_progressao" são opcionais.
+5. Use só aspas duplas e não deixe vírgula sobrando no fim de listas.
+
+Exercícios que já existem no app (reutilize o id quando for o mesmo exercício):
+${lista}
+
+Minha ficha / objetivo:
+[descreva aqui o treino que você quer]`;
+}
+
+function openAiHelp() {
+  openModal('Instruções para a IA', `<p class="muted">Copie, cole no Claude (ou outra IA), troque a última linha pelo seu pedido e mande. Depois copie o JSON da resposta e cole em "Importar texto colado".</p>
+    <textarea id="aiText" readonly style="min-height:260px">${esc(aiPrompt())}</textarea>
+    <button class="btn primary full" id="aiCopy">Copiar instruções</button>`);
+  $('#aiCopy').onclick = async () => {
+    const t = $('#aiText');
+    try { await navigator.clipboard.writeText(t.value); toast('Copiado ✓'); }
+    catch { t.focus(); t.select(); t.setSelectionRange(0, t.value.length); document.execCommand('copy') ? toast('Copiado ✓') : toast('Selecione e copie manualmente'); }
+  };
 }
 
 function restoreBackup(data) {
@@ -529,9 +738,11 @@ function importBlock() {
     <div class="row"><button class="btn primary" id="btnFile">Escolher arquivo</button>${BUNDLED.map(b => `<button class="btn" data-file="${esc(b.file)}">Carregar ${esc(b.nome.split(' — ')[0])}</button>`).join('')}</div>
     <p class="muted" style="margin-top:12px">Ou cole o conteúdo aqui:</p>
     <textarea id="paste" placeholder='{"programa": "...", "treinos": [...]}'></textarea>
-    <button class="btn full" id="btnPaste">Importar texto colado</button></div>`;
+    <button class="btn full" id="btnPaste">Importar texto colado</button>
+    <button class="btn full" id="btnAi">✦ Instruções para a IA montar a ficha</button></div>`;
 }
 function bindImport() {
+  $('#btnAi').onclick = openAiHelp;
   $('#btnFile').onclick = () => pickFile(importText);
   main.querySelectorAll('.section [data-file]').forEach(b => { b.onclick = () => loadBundled(b.dataset.file); });
   $('#btnPaste').onclick = () => { const v = $('#paste').value; if (v.trim()) importText(v); else toast('Cole o conteúdo primeiro'); };
@@ -553,7 +764,7 @@ function renderConfig() {
       <p class="muted">${program.treinos.length} treinos · ${total} registros salvos</p>
       <label class="muted" for="inicio">Início do programa (define a semana atual)</label>
       <input type="date" id="inicio" value="${inicioAtual() || ''}">
-      <div class="row" style="margin-top:10px"><button class="btn" id="btnSwitch">Trocar ficha</button></div></div>` : ''}
+      <div class="row" style="margin-top:10px"><button class="btn primary" id="btnExportFicha">Exportar ficha (HTML)</button><button class="btn" id="btnSwitch">Trocar ficha</button></div></div>` : ''}
     ${importBlock()}
     <div class="section"><h2>Backup</h2>
       <p class="muted">Os dados ficam só neste iPhone. Exporte de vez em quando e guarde no Arquivos/iCloud.</p>
@@ -566,6 +777,7 @@ function renderConfig() {
   const ini = $('#inicio');
   if (ini) ini.onchange = () => { if (ini.value) settings.inicios[program.id] = ini.value; else delete settings.inicios[program.id]; store(K.set, settings); renderNav('config'); toast('Data salva ✓'); };
   const sw = $('#btnSwitch'); if (sw) sw.onclick = openSwitcher;
+  const ef = $('#btnExportFicha'); if (ef) ef.onclick = exportFicha;
   $('#btnExport').onclick = exportBackup;
   $('#btnRestore').onclick = () => pickFile(importText);
   const rm = $('#btnRemove');

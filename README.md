@@ -9,6 +9,9 @@ App de ficha de treino que roda no Safari e fica na tela de início como se foss
 - Página de progressão do cardio: plano com a semana atual destacada e gráfico dos seus minutos/km
 - Botão **Trocar ficha** no rodapé do menu: guarda várias fichas (Fase 1 e Fase 2 já vêm prontas)
 - Importa ficha nova em `.json` ou `.html` sem perder o histórico
+- Botão **✎ Editar** no topo de cada treino: muda nome, séries, reps, ordem, adiciona e remove exercícios
+- **Exportar ficha (HTML)** em Configurações: tabela legível, que também pode ser importada de volta
+- **Instruções para a IA**: texto pronto para o Claude (ou outra IA) montar a ficha no formato certo
 - Backup e restauração
 
 ## Publicar no GitHub Pages
